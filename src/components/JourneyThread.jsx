@@ -837,7 +837,6 @@ export default function JourneyThread() {
     });
 
     sync();
-    ScrollTrigger.refresh();
 
     return () => {
       if (tl.scrollTrigger) tl.scrollTrigger.kill();

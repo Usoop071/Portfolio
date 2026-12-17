@@ -1,8 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-
-gsap.registerPlugin(ScrollTrigger);
+import { observeInView } from '../hooks/observeInView.js';
 
 /**
  * Multi-line heading with a masked line-by-line reveal.
@@ -18,21 +16,31 @@ export default function RevealHeading({ as: Tag = 'h2', lines, className = '', i
 
     const mm = gsap.matchMedia();
     mm.add('(prefers-reduced-motion: no-preference)', () => {
-      const ctx = gsap.context(() => {
-        gsap.fromTo(
-          el.querySelectorAll('.line__inner'),
-          { yPercent: 125, rotate: 1.5 },
-          {
+      const inners = Array.from(el.querySelectorAll('.line__inner'));
+      if (!inners.length) return undefined;
+
+      gsap.set(inners, { yPercent: 125, rotate: 1.5, willChange: 'transform' });
+
+      const disconnect = observeInView(
+        el,
+        () => {
+          gsap.to(inners, {
             yPercent: 0,
             rotate: 0,
-            duration: 0.95,
-            stagger: 0.1,
+            duration: 1,
+            stagger: 0.09,
             ease: 'power4.out',
-            scrollTrigger: { trigger: el, start, once: true },
-          },
-        );
-      }, el);
-      return () => ctx.revert();
+            force3D: true,
+            clearProps: 'transform,willChange',
+          });
+        },
+        { rootMargin: '0px 0px -9% 0px' },
+      );
+
+      return () => {
+        disconnect();
+        gsap.killTweensOf(inners);
+      };
     });
 
     return () => mm.revert();

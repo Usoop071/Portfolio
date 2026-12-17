@@ -1,8 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-
-gsap.registerPlugin(ScrollTrigger);
+import { observeInView } from '../hooks/observeInView.js';
 
 /**
  * Framed screenshot / photograph with:
@@ -37,39 +35,63 @@ export default function ImageReveal({
 
     const mm = gsap.matchMedia();
     mm.add('(prefers-reduced-motion: no-preference)', () => {
-      const ctx = gsap.context(() => {
-        const tl = gsap.timeline({
-          scrollTrigger: { trigger: frame, start: 'top 84%', once: true },
-        });
-        tl.fromTo(
-          frame,
-          { clipPath: 'inset(0% 100% 0% 0%)' },
-          { clipPath: 'inset(0% 0% 0% 0%)', duration: 1.05, ease: 'power4.out' },
-        ).fromTo(
-          img,
-          { scale: 1.16 },
-          { scale: 1, duration: 1.5, ease: 'power3.out' },
-          0,
-        );
+      const cleanups = [];
+      let revealTl = null;
 
-        if (parallax) {
-          gsap.fromTo(
-            img,
-            { yPercent: -3 },
-            {
-              yPercent: 3,
-              ease: 'none',
-              scrollTrigger: {
-                trigger: frame,
-                start: 'top bottom',
-                end: 'bottom top',
-                scrub: true,
+      gsap.set(frame, { clipPath: 'inset(0% 100% 0% 0%)', willChange: 'clip-path' });
+      gsap.set(img, { scale: 1.16, willChange: 'transform' });
+
+      cleanups.push(
+        observeInView(
+          frame,
+          () => {
+            revealTl = gsap.timeline({
+              defaults: { ease: 'power3.out' },
+              onComplete: () => {
+                gsap.set(frame, { clearProps: 'clipPath,willChange' });
+                gsap.set(img, { clearProps: 'willChange' });
               },
+            });
+            revealTl
+              .to(
+                frame,
+                { clipPath: 'inset(0% 0% 0% 0%)', duration: 1.05, ease: 'power4.out' },
+                0,
+              )
+              .to(img, { scale: 1, duration: 1.45 }, 0);
+          },
+          { rootMargin: '0px 0px -10% 0px' },
+        ),
+      );
+
+      cleanups.push(() => {
+        if (revealTl) revealTl.kill();
+      });
+
+      if (parallax) {
+        cleanups.push(() => gsap.killTweensOf(img));
+        const parallaxTween = gsap.fromTo(
+          img,
+          { yPercent: -3 },
+          {
+            yPercent: 3,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: frame,
+              start: 'top bottom',
+              end: 'bottom top',
+              scrub: 0.3,
+              invalidateOnRefresh: true,
             },
-          );
-        }
-      }, frame);
-      return () => ctx.revert();
+          },
+        );
+        cleanups.push(() => {
+          if (parallaxTween.scrollTrigger) parallaxTween.scrollTrigger.kill();
+          parallaxTween.kill();
+        });
+      }
+
+      return () => cleanups.forEach((cleanup) => cleanup());
     });
 
     return () => mm.revert();
