@@ -4,6 +4,9 @@ A Blocksort-inspired personal portfolio for **Utsab Shah (Usoop)**. One continuo
 SVG vine runs down the centre of the page, sprouting branches that grab the real content containers
 and sprout leaves as you scroll — from the hero to the contact endcap.
 
+**Live site:** [utsabshah.com.np](https://utsabshah.com.np/) — hosted with GitHub Pages from the
+`docs/` folder on `main` (repo: [Usoop071/Portfolio](https://github.com/Usoop071/Portfolio)).
+
 Built with **React 18 + Vite 6 + GSAP 3 + Framer Motion 11** and plain CSS. Fonts are self-hosted
 (Bricolage Grotesque, Space Mono, JetBrains Mono). The palette uses the original cream / ink /
 yellow / blue / green / coral system.
@@ -16,6 +19,7 @@ npm run dev                      # http://localhost:5173
 npm run build                    # production bundle in dist/
 npm run preview                  # preview the production build
 npm run refresh:contributions    # refresh the real GitHub activity snapshot
+npm run build:pages              # rebuild the production site into docs/ for GitHub Pages
 ```
 
 ## Where things live
