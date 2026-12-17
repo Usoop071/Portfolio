@@ -1,0 +1,183 @@
+/* ==========================================================================
+   Motion — keyframes, micro-interactions, reduced-motion overrides
+   ========================================================================== */
+
+@keyframes checkpoint-ping {
+  0% {
+    opacity: 0.65;
+    transform: translate(-50%, -50%) scale(0.35);
+  }
+  70% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.7);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.7);
+  }
+}
+
+@keyframes leaf-sway {
+  from {
+    transform: rotate(-6deg);
+  }
+  to {
+    transform: rotate(6deg);
+  }
+}
+
+@keyframes thread-flow {
+  to {
+    stroke-dashoffset: -260;
+  }
+}
+
+@keyframes ticker-scroll {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes status-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes float-soft {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+/* Tiny living details (disabled for reduced motion below) */
+.navbar__status i,
+.contact-card__status .status-dot,
+.card-live,
+.hero__portrait-loc .status-dot {
+  animation: status-blink 2.6s steps(2, end) infinite;
+}
+
+.hero__sticker--ink {
+  animation: float-soft 5.6s ease-in-out infinite;
+}
+
+.hero__sticker--yellow {
+  animation: float-soft 6.4s ease-in-out -1.8s infinite;
+}
+
+/* Hover polish for links and controls */
+@media (hover: hover) {
+  .nav-link,
+  .mobile-menu__link,
+  .text-link,
+  .site-footer__top,
+  .social-link,
+  .contact-log a,
+  .stack-tile,
+  .interest-card,
+  .service-card,
+  .capture-slot,
+  .process-card,
+  .archive-card {
+    will-change: transform;
+  }
+
+  .mobile-menu__link:hover .mobile-menu__text {
+    background: var(--yellow);
+    box-shadow: 3px 3px 0 var(--ink);
+    border: 1px solid var(--ink);
+    padding: 2px 6px;
+  }
+
+  .site-footer__top:hover {
+    transform: translate(-1px, -1px);
+  }
+
+  .stack-tile:focus-visible,
+  .btn:focus-visible,
+  .social-link:focus-visible,
+  .nav-link:focus-visible {
+    outline-offset: 4px;
+  }
+}
+
+/* Active nav chapter number flicker on the route meter */
+.route-meter.is-started .route-meter__no {
+  background: var(--blue);
+  color: #fff;
+}
+
+/* Keep the drawn thread crisp above the section backgrounds but beneath UI */
+.journey-thread__base,
+.journey-thread__accent {
+  vector-effect: non-scaling-stroke;
+}
+
+.journey-thread__accent {
+  animation: thread-flow 7s linear infinite;
+}
+
+.vine-leaf__sway {
+  transform-box: fill-box;
+  transform-origin: 0% 50%;
+  animation: leaf-sway 4.2s ease-in-out infinite alternate;
+}
+
+/* --------------------------------------------------------------------------
+   Reduced motion: show everything in its final state, stop looping motion.
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .ticker__track,
+  .stamp__svg,
+  .hero__sticker--ink,
+  .hero__sticker--yellow,
+  .journey-thread__accent,
+  .vine-leaf__sway,
+  .checkpoint.is-active .checkpoint__ping,
+  .navbar__status i,
+  .contact-card__status .status-dot,
+  .hero__portrait-loc .status-dot {
+    animation: none !important;
+  }
+
+  .checkpoint.is-active .checkpoint__ping {
+    opacity: 0;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .journey-thread__base,
+  .journey-thread__accent {
+    stroke-dashoffset: 0 !important;
+  }
+}
