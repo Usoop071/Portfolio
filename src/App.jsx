@@ -31,8 +31,6 @@ export default function App() {
         };
 
         gsap.utils.toArray('[data-reveal]').forEach((el) => {
-          // Grabbed containers are pulled in by their vine branch instead.
-          if (el.hasAttribute('data-vine-grab')) return;
           const delay = parseFloat(el.dataset.revealDelay || '0');
           const rawDir = el.dataset.reveal;
           const dir = rawDir && rawDir !== 'true' ? rawDir : 'up';
@@ -55,12 +53,7 @@ export default function App() {
         });
 
         gsap.utils.toArray('[data-reveal-group]').forEach((group) => {
-          // A grabbed group row is pulled in as one container; grabbed
-          // children get their own branch, so leave them out of the stagger.
-          if (group.hasAttribute('data-vine-grab')) return;
-          const children = Array.from(group.children).filter(
-            (child) => !child.hasAttribute('data-vine-grab'),
-          );
+          const children = Array.from(group.children);
           if (!children.length) return;
           const mode = group.dataset.revealGroup || 'up';
           const offsets = children.map((_, index) => {

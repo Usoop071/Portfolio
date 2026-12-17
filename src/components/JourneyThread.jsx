@@ -9,7 +9,6 @@ const NARROW_BP = 1024;
 const DESKTOP_AMP = 9;
 const NARROW_AMP = 5;
 const BRANCH_PATH_LENGTH = 100;
-const OFFSCREEN_MARGIN = 64;
 
 const LEAF_PATH = 'M 0 0 C 6 -7.2, 16 -7.2, 22.5 0 C 16 7.2, 6 7.2, 0 0 Z';
 const LEAF_VEIN = 'M 3.4 0 C 8 -1.6, 13.5 -1, 18.5 0';
@@ -21,13 +20,6 @@ const LEAF_FILL = {
 };
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
-const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-const easeOutBack = (t) => {
-  const c1 = 1.70158;
-  const c3 = c1 + 1;
-  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
-};
 
 function cubicPoint(p0, p1, p2, p3, t) {
   const mt = 1 - t;
@@ -57,29 +49,6 @@ function cubicToPath(p0, p1, p2, p3) {
     `${p2.x.toFixed(2)} ${p2.y.toFixed(2)}, ` +
     `${p3.x.toFixed(2)} ${p3.y.toFixed(2)}`
   );
-}
-
-/** Build a branch curve from its fixed trunk source to a moving endpoint. */
-function branchCurveTo(branch, ex, ey) {
-  const { p0, kind } = branch;
-  let p1;
-  let p2;
-  if (kind === 'top') {
-    const dx = ex - p0.x;
-    const dy = ey - p0.y;
-    p1 = { x: p0.x + dx * 0.85, y: p0.y + dy * 0.12 };
-    p2 = { x: ex + dx * 0.28, y: ey - dy * 0.52 };
-  } else {
-    const dx = ex - p0.x;
-    const lift = clamp(Math.abs(dx) * 0.16, 12, 26);
-    p1 = { x: p0.x + dx * 0.42, y: ey - lift };
-    p2 = { x: ex - dx * 0.42, y: ey + lift };
-  }
-  return { p0, p1, p2, p3: { x: ex, y: ey } };
-}
-
-function curveToPath(curve) {
-  return cubicToPath(curve.p0, curve.p1, curve.p2, curve.p3);
 }
 
 /** Smooth Catmull-Rom style path through a list of sampled points. */
@@ -150,15 +119,12 @@ function buildBranchLeaves(p0, p1, p2, p3, chord, inBlocksort, seed) {
     const point = cubicPoint(p0, p1, p2, p3, t);
     const tangent = cubicAngle(p0, p1, p2, p3, t);
     const side = i % 2 === 0 ? -1 : 1;
-    const angleOffset = side * (38 + ((seed + i * 3) % 14));
-    const angle = tangent + angleOffset;
+    const angle = tangent + side * (38 + ((seed + i * 3) % 14));
     const scale = 0.82 + (((seed * 7 + i * 11) % 9) / 9) * 0.36;
     leaves.push({
       x: point.x,
       y: point.y,
-      t,
       angle,
-      angleOffset,
       tone: leafTone(seed + i, inBlocksort),
       scale,
       swayDelay: ((seed * 0.37 + i * 0.61) % 4).toFixed(2),
@@ -252,7 +218,7 @@ export default function JourneyThread() {
   const nodesRef = useRef(null);
   const reducedMotion = usePrefersReducedMotion();
   const [geometry, setGeometry] = useState(null);
-  const [active, setActive] = useState({ nodes: 1 });
+  const [active, setActive] = useState({ nodes: 1, grabs: 0 });
 
   // Resolve <main> from our own node: parent refs are not attached yet when
   // child layout effects run.
@@ -327,9 +293,6 @@ export default function JourneyThread() {
 
       /* ---- Branches that grab real containers ----------------------------- */
       const grabEls = Array.from(main.querySelectorAll('[data-vine-grab]'));
-      const ownerByEl = new Map(grabEls.map((el, index) => [el, index]));
-      const viewportHeight =
-        window.innerHeight || document.documentElement.clientHeight || 800;
       const branches = [];
 
       grabEls.forEach((el, index) => {
@@ -390,22 +353,9 @@ export default function JourneyThread() {
         const chord = Math.hypot(p3.x - p0.x, p3.y - p0.y);
         const leaves = buildBranchLeaves(p0, p1, p2, p3, chord, branchInBlocksort, index + 1);
 
-        // Where the container waits just outside the viewport before the
-        // branch latches on and reels it in. Side containers enter from their
-        // own side of the screen; spine-crossing containers rise from below.
-        const offsetX =
-          kind === 'right'
-            ? width - left + OFFSCREEN_MARGIN
-            : kind === 'left'
-              ? -(right + OFFSCREEN_MARGIN)
-              : 0;
-        const offsetY = kind === 'top' ? Math.max(320, viewportHeight * 0.92) : 0;
-
         branches.push({
           id: `${el.dataset.vineGrab || 'grab'}-${index}`,
           grabId: el.dataset.vineGrab || `grab-${index}`,
-          ownerIndex: index,
-          el,
           kind,
           p0,
           p1,
@@ -421,10 +371,6 @@ export default function JourneyThread() {
           grabRight: right,
           grabTop: top,
           grabBottom: bottom,
-          offsetX,
-          offsetY,
-          startX: p3.x + offsetX,
-          startY: p3.y + offsetY,
           tone: branchInBlocksort ? 'blue' : index % 2 === 0 ? 'green' : 'yellow',
           inBlocksort: branchInBlocksort,
           leaves,
@@ -465,13 +411,8 @@ export default function JourneyThread() {
       const maskOccluders = [];
       const labelOccluders = [];
 
-      const ownerOf = (el) => {
-        const root = el.closest('[data-vine-grab]');
-        return root && ownerByEl.has(root) ? ownerByEl.get(root) : -1;
-      };
-
-      const pushBox = (box, owner = -1) => {
-        if (intersectsAny(box, corridors)) maskOccluders.push({ ...box, owner });
+      const pushBox = (box) => {
+        if (intersectsAny(box, corridors)) maskOccluders.push(box);
         if (intersectsAny(box, labelCorridors)) labelOccluders.push(box);
       };
 
@@ -499,7 +440,7 @@ export default function JourneyThread() {
           w: r.width + 4,
           h: r.height + 4,
         };
-        pushBox(box, ownerOf(el));
+        pushBox(box);
       }
 
       // 2) Text line boxes (accurate to the glyph line, padded a touch).
@@ -532,7 +473,7 @@ export default function JourneyThread() {
             w: r.width + padX * 2,
             h: r.height + padY * 2,
           };
-          pushBox(box, ownerOf(parent));
+          pushBox(box);
         }
       }
 
@@ -541,7 +482,6 @@ export default function JourneyThread() {
         y: Number(box.y.toFixed(1)),
         w: Number(box.w.toFixed(1)),
         h: Number(box.h.toFixed(1)),
-        owner: box.owner ?? -1,
       }));
       const labelRects = reduceBoxes(labelOccluders);
 
@@ -649,7 +589,7 @@ export default function JourneyThread() {
       const branchKey = branches
         .map(
           (b) =>
-            `${b.d}|${b.leaves.length}|${Math.round(b.grabTop)}|${Math.round(b.grabLeft)}|${Math.round(b.grabRight)}|${Math.round(b.offsetX)}|${Math.round(b.offsetY)}`,
+            `${b.d}|${b.leaves.length}|${Math.round(b.grabTop)}|${Math.round(b.grabLeft)}|${Math.round(b.grabRight)}`,
         )
         .join('|');
       const trunkLeafKey = trunkLeaves
@@ -747,8 +687,7 @@ export default function JourneyThread() {
     };
   }, [getMain, measure]);
 
-  /* Draw the trunk, branches, leaves and the pull-in of every grabbed
-     container from one scrubbed timeline. */
+  /* Draw the trunk, branches and leaves with one scrubbed timeline. */
   useLayoutEffect(() => {
     const base = baseRef.current;
     const mask = maskRef.current;
@@ -761,7 +700,6 @@ export default function JourneyThread() {
     const branchPaths = svg ? Array.from(svg.querySelectorAll('.vine-branch')) : [];
     const leafEls = svg ? Array.from(svg.querySelectorAll('.vine-leaf__grow')) : [];
     const trunkLeafEls = leafEls.filter((el) => el.dataset.trunk === 'true');
-    const grabMarkers = Array.from(main.querySelectorAll('.journey-nodes .vine-grab'));
 
     const length = Math.max(1, base.getTotalLength());
 
@@ -779,244 +717,32 @@ export default function JourneyThread() {
     };
 
     const nodeFractions = geometry.nodes.map((node) => fractionForY(node.y));
+    const grabFractions = geometry.branches.map((branch) => fractionForY(branch.sy));
 
     // Normalised dash space (pathLength="10000") scrubs smoothly.
     gsap.set([base, mask], {
       strokeDasharray: 10000,
       strokeDashoffset: reducedMotion ? 0 : 10000,
     });
-
-    /* ---- Per-branch runtime: schedule + DOM handles --------------------- */
-    const runtimes = geometry.branches.map((branch, index) => {
-      const path = branchPaths[index] || null;
-      const marker = grabMarkers[index] || null;
-      const leafNodes = leafEls
-        .filter((el) => el.dataset.branch === String(index))
-        .map((grow, leafIndex) => ({
-          grow,
-          outer: grow.parentElement,
-          data: branch.leaves[leafIndex],
-          scale: NaN,
-        }));
-
-      // Start just as the trunk finishes drawing this branch's root, then
-      // leave enough time before the bottom of the page for extension + pull.
-      const sourceFraction = fractionForY(branch.sy);
-      const start = clamp(sourceFraction - 0.002, 0, 0.992);
-      let extDur = 0.022;
-      let pullDur = 0.062;
-      const available = Math.max(0.006, 0.998 - start);
-      if (extDur + pullDur > available) {
-        const scale = available / (extDur + pullDur);
-        extDur *= scale;
-        pullDur *= scale;
-      }
-      const latch = start + extDur;
-      const end = latch + pullDur;
-      const extCurve = branchCurveTo(branch, branch.startX, branch.startY);
-      const extD = curveToPath(extCurve);
-
-      return {
-        branch,
-        index,
-        path,
-        marker,
-        container: branch.el || null,
-        leafNodes,
-        start,
-        extDur,
-        latch,
-        pullDur,
-        end,
-        extCurve,
-        extD,
-        restCurve: { p0: branch.p0, p1: branch.p1, p2: branch.p2, p3: branch.p3 },
-        phase: '',
-        lastE: NaN,
-        lastQ: NaN,
-        markerActive: false,
-        releaseRaf: 0,
-      };
+    gsap.set(branchPaths, {
+      strokeDasharray: BRANCH_PATH_LENGTH,
+      strokeDashoffset: reducedMotion ? 0 : BRANCH_PATH_LENGTH,
     });
 
-    const clearRelease = (rt) => {
-      if (rt.releaseRaf) {
-        cancelAnimationFrame(rt.releaseRaf);
-        rt.releaseRaf = 0;
-      }
-    };
-
-    const setContainer = (rt, x, y) => {
-      const el = rt.container;
-      if (!el) return;
-      clearRelease(rt);
-      el.classList.add('is-vine-pulling');
-      el.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)`;
-    };
-
-    const setMarker = (rt, x, y, active) => {
-      const marker = rt.marker;
-      if (!marker) return;
-      marker.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)`;
-      if (rt.markerActive !== active) {
-        rt.markerActive = active;
-        marker.classList.toggle('is-active', active);
-      }
-    };
-
-    const setLeafScale = (node, scale) => {
-      const rounded = Math.max(0.001, Math.round(scale * 1000) / 1000);
-      if (node.scale === rounded) return;
-      node.scale = rounded;
-      gsap.set(node.grow, { scale: rounded, transformOrigin: '0% 50%' });
-    };
-
-    const positionLeaves = (rt, curve, growth) => {
-      rt.leafNodes.forEach((node, leafIndex) => {
-        const leaf = node.data;
-        const point = cubicPoint(curve.p0, curve.p1, curve.p2, curve.p3, leaf.t);
-        const angle =
-          cubicAngle(curve.p0, curve.p1, curve.p2, curve.p3, leaf.t) + leaf.angleOffset;
-        node.outer.setAttribute(
-          'transform',
-          `translate(${point.x.toFixed(2)} ${point.y.toFixed(2)}) rotate(${angle.toFixed(1)}) scale(${leaf.scale.toFixed(2)})`,
-        );
-        if (growth === null) {
-          setLeafScale(node, 0.001);
-        } else {
-          const leafStart = 0.1 + leafIndex * 0.11;
-          const local = clamp((growth - leafStart) / 0.4, 0, 1);
-          setLeafScale(node, local <= 0 ? 0.001 : easeOutBack(local));
-        }
-      });
-    };
-
-    const applyBranch = (rt, progress, force = false) => {
-      const { branch } = rt;
-
-      if (progress <= rt.start) {
-        if (!force && rt.phase === 'idle') return;
-        rt.phase = 'idle';
-        rt.lastE = NaN;
-        if (rt.path) {
-          rt.path.setAttribute('d', rt.extD);
-          rt.path.setAttribute('stroke-dasharray', String(BRANCH_PATH_LENGTH));
-          rt.path.setAttribute('stroke-dashoffset', String(BRANCH_PATH_LENGTH));
-        }
-        setContainer(rt, branch.offsetX, branch.offsetY);
-        setMarker(rt, branch.startX, branch.startY, false);
-        positionLeaves(rt, rt.extCurve, null);
-        return;
-      }
-
-      if (progress < rt.latch) {
-        const e = easeOutCubic(clamp((progress - rt.start) / rt.extDur, 0, 1));
-        if (!force && rt.phase === 'extend' && Math.abs(e - rt.lastE) < 0.0005) return;
-        const wasExtend = rt.phase === 'extend';
-        rt.phase = 'extend';
-        rt.lastE = e;
-        rt.lastQ = NaN;
-        if (rt.path) {
-          rt.path.setAttribute('d', rt.extD);
-          rt.path.setAttribute('stroke-dasharray', String(BRANCH_PATH_LENGTH));
-          rt.path.setAttribute('stroke-dashoffset', String(BRANCH_PATH_LENGTH * (1 - e)));
-        }
-        if (!wasExtend || force) {
-          setContainer(rt, branch.offsetX, branch.offsetY);
-          setMarker(rt, branch.startX, branch.startY, false);
-          positionLeaves(rt, rt.extCurve, null);
-        }
-        return;
-      }
-
-      const rawT = clamp((progress - rt.latch) / rt.pullDur, 0, 1);
-      const q = easeInOutCubic(rawT);
-
-      if (rawT >= 1) {
-        if (!force && rt.phase === 'done') return;
-        rt.phase = 'done';
-        rt.lastQ = 1;
-        if (rt.path) {
-          rt.path.setAttribute('d', branch.d);
-          rt.path.setAttribute('stroke-dasharray', String(BRANCH_PATH_LENGTH));
-          rt.path.setAttribute('stroke-dashoffset', '0');
-        }
-        if (rt.container) {
-          const el = rt.container;
-          clearRelease(rt);
-          el.classList.add('is-vine-pulling');
-          el.style.transform = '';
-          rt.releaseRaf = requestAnimationFrame(() => {
-            rt.releaseRaf = 0;
-            if (rt.phase === 'done') el.classList.remove('is-vine-pulling');
-          });
-        }
-        setMarker(rt, branch.ex, branch.ey, true);
-        positionLeaves(rt, rt.restCurve, 1);
-        return;
-      }
-
-      if (!force && rt.phase === 'pull' && Math.abs(q - rt.lastQ) < 0.0002) return;
-      rt.phase = 'pull';
-      rt.lastQ = q;
-      const inv = 1 - q;
-      const curX = branch.ex + branch.offsetX * inv;
-      const curY = branch.ey + branch.offsetY * inv;
-      const curve = branchCurveTo(branch, curX, curY);
-      if (rt.path) {
-        rt.path.setAttribute('d', curveToPath(curve));
-        rt.path.setAttribute('stroke-dasharray', String(BRANCH_PATH_LENGTH));
-        rt.path.setAttribute('stroke-dashoffset', '0');
-      }
-      setContainer(rt, branch.offsetX * inv, branch.offsetY * inv);
-      setMarker(rt, curX, curY, true);
-      positionLeaves(rt, curve, q);
-    };
-
-    let tl = null;
-    let lastNodes = -1;
-
-    const cleanup = () => {
-      if (tl?.scrollTrigger) tl.scrollTrigger.kill();
-      if (tl) tl.kill();
-      gsap.killTweensOf([base, mask, ...leafEls]);
-      runtimes.forEach((rt) => {
-        clearRelease(rt);
-        if (rt.container) {
-          rt.container.style.transform = '';
-          rt.container.classList.remove('is-vine-pulling');
-        }
-        if (rt.marker) rt.marker.classList.remove('is-active');
-      });
-    };
-
     if (reducedMotion) {
-      gsap.set(trunkLeafEls, { scale: 1, transformOrigin: '0% 50%' });
-      runtimes.forEach((rt) => {
-        const { branch } = rt;
-        rt.phase = 'done';
-        if (rt.path) {
-          rt.path.setAttribute('d', branch.d);
-          rt.path.setAttribute('stroke-dasharray', String(BRANCH_PATH_LENGTH));
-          rt.path.setAttribute('stroke-dashoffset', '0');
-        }
-        if (rt.container) {
-          rt.container.style.transform = '';
-          rt.container.classList.remove('is-vine-pulling');
-        }
-        setMarker(rt, branch.ex, branch.ey, true);
-        positionLeaves(rt, rt.restCurve, 1);
-      });
-      setActive({ nodes: geometry.nodes.length });
+      setActive({ nodes: geometry.nodes.length, grabs: geometry.branches.length });
       if (lead) lead.style.display = 'none';
-      return cleanup;
+      return undefined;
     }
 
-    gsap.set(trunkLeafEls, { scale: 0.001, transformOrigin: '0% 50%' });
+    gsap.set(leafEls, { scale: 0.001, transformOrigin: '0% 50%' });
+
+    let tl;
+    let lastNodes = -1;
+    let lastGrabs = -1;
 
     const updateLead = (progress) => {
       if (!lead) return;
-      lead.style.display = '';
       const visible = progress > 0.003 && progress < 0.997;
       lead.style.opacity = visible ? '1' : '0';
       if (!visible) return;
@@ -1032,12 +758,15 @@ export default function JourneyThread() {
       for (let i = 0; i < nodeFractions.length; i += 1) {
         if (progress >= nodeFractions[i] - 0.003) nodeCount = i + 1;
       }
-      if (nodeCount !== lastNodes) {
-        lastNodes = nodeCount;
-        setActive({ nodes: nodeCount });
+      let grabCount = 0;
+      for (let i = 0; i < grabFractions.length; i += 1) {
+        if (progress >= grabFractions[i] - 0.004) grabCount = i + 1;
       }
-
-      runtimes.forEach((rt) => applyBranch(rt, progress, false));
+      if (nodeCount !== lastNodes || grabCount !== lastGrabs) {
+        lastNodes = nodeCount;
+        lastGrabs = grabCount;
+        setActive({ nodes: nodeCount, grabs: grabCount });
+      }
       updateLead(progress);
     };
 
@@ -1064,6 +793,36 @@ export default function JourneyThread() {
       0,
     );
 
+    // Each branch draws out from the trunk right after the trunk passes it,
+    // and its leaves sprout from the branch along the way.
+    geometry.branches.forEach((branch, index) => {
+      const sourceFraction = grabFractions[index];
+      const start = Math.max(0, sourceFraction - 0.004);
+      const maxDuration = Math.max(0.014, 0.985 - start);
+      const duration = Math.min(maxDuration, clamp((branch.chord / length) * 2.4, 0.022, 0.07));
+
+      const path = branchPaths[index];
+      if (path) {
+        tl.fromTo(
+          path,
+          { strokeDashoffset: BRANCH_PATH_LENGTH },
+          { strokeDashoffset: 0, ease: 'power2.inOut', duration },
+          start,
+        );
+      }
+
+      const leaves = leafEls.filter((el) => el.dataset.branch === String(index));
+      leaves.forEach((leaf, leafIndex) => {
+        const at = Math.min(0.992, start + duration * (0.3 + leafIndex * 0.16) + 0.004);
+        tl.fromTo(
+          leaf,
+          { scale: 0.001 },
+          { scale: 1, ease: 'back.out(2.2)', duration: 0.028 },
+          at,
+        );
+      });
+    });
+
     // Trunk leaves sprout as the line reaches their base.
     trunkLeafEls.forEach((leaf) => {
       const leafY = parseFloat(leaf.dataset.leafY || '0');
@@ -1077,14 +836,14 @@ export default function JourneyThread() {
       );
     });
 
-    // Apply the current scroll state immediately (important for reloads in
-    // the middle of the page and for back-scrubbing).
-    const initialProgress = tl.scrollTrigger ? tl.scrollTrigger.progress : 0;
-    tl.progress(initialProgress, true);
     sync();
     ScrollTrigger.refresh();
 
-    return cleanup;
+    return () => {
+      if (tl.scrollTrigger) tl.scrollTrigger.kill();
+      tl.kill();
+      gsap.killTweensOf([base, mask, ...branchPaths, ...leafEls]);
+    };
   }, [geometry, getMain, reducedMotion]);
 
   const height = geometry?.height || 0;
@@ -1151,38 +910,6 @@ export default function JourneyThread() {
                 ))}
               </mask>
 
-              {geometry.branches.map((branch, branchIndex) => (
-                <mask
-                  key={`branch-mask-${branch.id}`}
-                  id={`thread-branch-mask-${branchIndex}`}
-                  maskUnits="userSpaceOnUse"
-                  x="0"
-                  y="0"
-                  width={geometry.width}
-                  height={geometry.height}
-                >
-                  <rect
-                    x="0"
-                    y="0"
-                    width={geometry.width}
-                    height={geometry.height}
-                    fill="#ffffff"
-                  />
-                  {geometry.maskRects.map((rect, rectIndex) =>
-                    rect.owner === branch.ownerIndex ? null : (
-                      <rect
-                        key={`occ-${rectIndex}`}
-                        x={rect.x}
-                        y={rect.y}
-                        width={rect.w}
-                        height={rect.h}
-                        fill="#000000"
-                      />
-                    ),
-                  )}
-                </mask>
-              ))}
-
               {flip && height > 0 ? (
                 <linearGradient
                   id={gradientId}
@@ -1224,6 +951,58 @@ export default function JourneyThread() {
                 strokeDasharray="30 230"
                 mask="url(#thread-reveal-mask)"
               />
+
+              {geometry.branches.map((branch) => (
+                <path
+                  key={branch.id}
+                  className="vine-branch"
+                  d={branch.d}
+                  pathLength={BRANCH_PATH_LENGTH}
+                  fill="none"
+                  stroke="#171717"
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                />
+              ))}
+
+              {geometry.branches.flatMap((branch, branchIndex) =>
+                branch.leaves.map((leaf, leafIndex) => (
+                  <g
+                    key={`${branch.id}-leaf-${leafIndex}`}
+                    className="vine-leaf"
+                    transform={`translate(${leaf.x.toFixed(2)} ${leaf.y.toFixed(2)}) rotate(${leaf.angle.toFixed(1)}) scale(${leaf.scale.toFixed(2)})`}
+                  >
+                    <g
+                      className="vine-leaf__grow"
+                      data-branch={branchIndex}
+                      data-tone={leaf.tone}
+                    >
+                      <g
+                        className="vine-leaf__sway"
+                        style={{
+                          animationDelay: `-${leaf.swayDelay}s`,
+                          animationDuration: `${3.8 + (leafIndex % 3) * 0.7}s`,
+                        }}
+                      >
+                        <path
+                          d={LEAF_PATH}
+                          fill={LEAF_FILL[leaf.tone]}
+                          stroke="#171717"
+                          strokeWidth="2.2"
+                          strokeLinejoin="round"
+                        />
+                        <path
+                          d={LEAF_VEIN}
+                          fill="none"
+                          stroke="#171717"
+                          strokeWidth="1.3"
+                          strokeLinecap="round"
+                        />
+                      </g>
+                    </g>
+                  </g>
+                )),
+              )}
 
               {geometry.trunkLeaves.map((leaf, index) => (
                 <g
@@ -1277,63 +1056,6 @@ export default function JourneyThread() {
                 </g>
               ) : null}
             </g>
-
-            {/* Branches get their own occlusion mask that ignores only the
-                container they are pulling, so the reaching branch stays
-                visible while its target is still off-screen. */}
-            {geometry.branches.map((branch, branchIndex) => (
-              <g
-                key={`branch-${branch.id}`}
-                mask={`url(#thread-branch-mask-${branchIndex})`}
-              >
-                <path
-                  className="vine-branch"
-                  data-vine-branch={branch.grabId}
-                  d={branch.d}
-                  pathLength={BRANCH_PATH_LENGTH}
-                  fill="none"
-                  stroke="#171717"
-                  strokeWidth="4"
-                  strokeLinecap="round"
-                />
-                {branch.leaves.map((leaf, leafIndex) => (
-                  <g
-                    key={`${branch.id}-leaf-${leafIndex}`}
-                    className="vine-leaf"
-                    transform={`translate(${leaf.x.toFixed(2)} ${leaf.y.toFixed(2)}) rotate(${leaf.angle.toFixed(1)}) scale(${leaf.scale.toFixed(2)})`}
-                  >
-                    <g
-                      className="vine-leaf__grow"
-                      data-branch={branchIndex}
-                      data-tone={leaf.tone}
-                    >
-                      <g
-                        className="vine-leaf__sway"
-                        style={{
-                          animationDelay: `-${leaf.swayDelay}s`,
-                          animationDuration: `${3.8 + (leafIndex % 3) * 0.7}s`,
-                        }}
-                      >
-                        <path
-                          d={LEAF_PATH}
-                          fill={LEAF_FILL[leaf.tone]}
-                          stroke="#171717"
-                          strokeWidth="2.2"
-                          strokeLinejoin="round"
-                        />
-                        <path
-                          d={LEAF_VEIN}
-                          fill="none"
-                          stroke="#171717"
-                          strokeWidth="1.3"
-                          strokeLinecap="round"
-                        />
-                      </g>
-                    </g>
-                  </g>
-                ))}
-              </g>
-            ))}
           </svg>
         ) : null}
       </div>
@@ -1373,8 +1095,10 @@ export default function JourneyThread() {
         {geometry?.branches.map((branch, index) => (
           <span
             key={`grip-${branch.id}`}
-            className={`vine-grab vine-grab--${branch.tone} vine-grab--${branch.kind}`}
-            data-grab-index={index}
+            className={`vine-grab vine-grab--${branch.tone} vine-grab--${branch.kind} ${
+              index < active.grabs ? 'is-active' : ''
+            }`}
+            style={{ transform: `translate3d(${branch.ex.toFixed(2)}px, ${branch.ey.toFixed(2)}px, 0)` }}
           >
             <span className="vine-grab__leaf vine-grab__leaf--a" />
             <span className="vine-grab__leaf vine-grab__leaf--b" />

@@ -231,14 +231,6 @@ code {
 
 .page-main {
   position: relative;
-  /* Contain off-screen pull-in transforms so they never extend the page. */
-  overflow: clip;
-}
-
-/* A grabbed container is moved directly by its branch; disable the hover
-   transition while it is being reeled in so it never lags behind the branch. */
-.page-main [data-vine-grab].is-vine-pulling {
-  transition: none !important;
 }
 
 .section {
@@ -1467,7 +1459,6 @@ code {
 
 /* While measuring thread geometry, neutralise GSAP's transforms so every
    container reports its true resting position (same frame, before paint). */
-.page-main.is-measuring [data-vine-grab],
 .page-main.is-measuring [data-reveal],
 .page-main.is-measuring [data-reveal-group] > *,
 .page-main.is-measuring [data-parallax],
